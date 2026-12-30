@@ -1,0 +1,5 @@
+# GitHubの上限(100MB)を超えるので入れない（_GitHub用 を使う）
+/東京の電車・地下鉄24時間.mp4
+*.blend1
+.DS_Store
+node_modules/
