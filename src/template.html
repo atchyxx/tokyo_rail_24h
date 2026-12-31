@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>東京の電車・地下鉄 24時間</title>
-<meta name="claude:search" content="東京の電車と地下鉄62路線を3Dの路線図にし、平日ダイヤの約2.9万本を早送りで走らせるThree.jsのページ。時刻を動かす、速さや視点を変える、路線を選ぶ、地下を横から見る操作ができる。暗い地図に路線色の電車が光って走る。Tokyo train and subway map, 24-hour timelapse, transit visualization, Mini Tokyo 3D風。">
-<meta name="description" content="東京62路線・平日約2.9万本の電車を、実際の時刻表で早送りする3D路線図"><!--PWA-->
+<meta name="claude:search" content="東京の電車と地下鉄62路線を3Dの路線図にし、平日と土休日のダイヤ（平日は約2.9万本）を切り替えて早送りで走らせるThree.jsのページ。時刻を動かす、速さや視点を変える、路線を選ぶ、地下を横から見る操作ができる。暗い地図に路線色の電車が光って走る。Tokyo train and subway map, 24-hour timelapse, transit visualization, Mini Tokyo 3D風。">
+<meta name="description" content="東京62路線の電車を、平日・土休日の時刻表で早送りする3D路線図"><!--PWA-->
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#050914;color:#fff;font:15px/1.5 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif}
 #gl,#hud{position:fixed;inset:0;width:100%;height:100%}#hud{pointer-events:none}#gl{cursor:grab;touch-action:none}#gl:active{cursor:grabbing}
@@ -9,8 +9,8 @@
 #scrub{position:fixed;margin:0;opacity:0;cursor:ew-resize}#scrub:focus-visible{opacity:.35}
 #bar{position:fixed;left:0;right:0;bottom:0;padding:8px clamp(14px,2.3vw,44px) 12px;display:flex;gap:8px;align-items:center;overflow-x:auto;white-space:nowrap}
 button,select,summary{font:600 14px/1 inherit;font-family:inherit;color:#fff;background:#1b2c48;border:1px solid #4a6890;border-radius:8px;height:36px;padding:0 13px;cursor:pointer;flex:none}
-button:hover,select:hover,summary:hover{background:#28406a}button[aria-pressed=true][data-v]{background:#ffd06e;color:#10192b;border-color:#ffd06e}
-:focus-visible{outline:3px solid #ffd06e;outline-offset:2px}#play{min-width:92px}.gap{width:10px;flex:none}
+button:hover,select:hover,summary:hover{background:#28406a}button[aria-pressed=true]:is([data-v],[data-day]){background:#ffd06e;color:#10192b;border-color:#ffd06e}
+:focus-visible{outline:3px solid #ffd06e;outline-offset:2px}#play{min-width:92px}.seg{display:flex;flex:none}.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0;border-left:0}.gap{width:10px;flex:none}
 #sel{position:fixed;right:clamp(14px,2.3vw,44px);bottom:12px;z-index:3}#sel summary{list-style:none;display:flex;align-items:center;justify-content:center;white-space:nowrap}
 #sel[open] #panel{position:absolute;right:0;bottom:46px;width:min(340px,88vw);max-height:min(66vh,620px);overflow:auto;background:#0b1528;border:1px solid #4a6890;border-radius:12px;padding:14px}
 #panel .q{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}fieldset{border:0;border-top:1px solid #2a3f60;margin:0;padding:8px 0;display:grid;grid-template-columns:1fr 1fr;gap:2px 8px}legend{padding:0 8px 0 0;color:#bcd0ea;font-weight:700;font-size:13px}
@@ -19,8 +19,8 @@ label{display:flex;align-items:center;gap:7px;font-size:13px;min-height:28px;cur
 .export #bar,.export #sel,.export #scrub{display:none}
 </style></head><body><canvas id="gl"></canvas><canvas id="hud" role="img" aria-label="東京の路線図と、時刻、走行中の電車の本数"></canvas><div id="load" role="status">読み込み中…</div><script>for(const e of["error","unhandledrejection"])addEventListener(e,()=>{const l=document.getElementById("load");if(l)l.textContent="このブラウザーでは表示できませんでした。新しいSafari・Chrome・Edgeでお試しください。"})</script>
 <input id="scrub" type="range" min="0" max="1439" step="1" value="0" aria-label="時刻">
-<div id="bar"><button id="play" aria-pressed="true">一時停止</button><select id="speed" aria-label="早送りの速さ"><option value="1440">1時間を60秒</option><option value="480">1時間を20秒</option><option value="240">1時間を10秒</option><option value="96" selected>1時間を4秒</option><option value="48">1時間を2秒</option></select><span class="gap"></span>
+<div id="bar"><button id="play" aria-pressed="true">一時停止</button><span class="seg" role="group" aria-label="ダイヤ"><button data-day="weekday" aria-pressed="true">平日</button><button data-day="holiday" aria-pressed="false">土休日</button></span><select id="speed" aria-label="早送りの速さ"><option value="1440">1時間を60秒</option><option value="480">1時間を20秒</option><option value="240">1時間を10秒</option><option value="96" selected>1時間を4秒</option><option value="48">1時間を2秒</option></select><span class="gap"></span>
 <button data-v="auto" aria-pressed="true">おまかせ</button><button data-v="all">全体</button><button data-v="center">都心</button><button data-v="under">地下を横から</button><button data-v="top">真上</button><span style="width:130px;flex:none"></span></div>
 <details id="sel"><summary>路線をえらぶ</summary><div id="panel"><div class="q"><button id="p-all">すべて</button><button id="p-sub">地下鉄だけ</button><button id="p-jr">JRだけ</button><button id="p-none">すべて消す</button></div><div id="lines"></div></div></details>
-<script type="text/plain" id="d-net">/*NET*/</script><script type="text/plain" id="d-trips">/*TRIPS*/</script><script type="text/plain" id="d-glb">/*GLB*/</script>
+<script type="text/plain" id="d-net">/*NET*/</script><script type="text/plain" id="d-trips">/*TRIPS*/</script><script type="text/plain" id="d-trips-h">/*TRIPSH*/</script><script type="text/plain" id="d-glb">/*GLB*/</script>
 <script type="module">/*JS*/</script></body></html>

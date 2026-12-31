@@ -8,12 +8,15 @@ import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
 const $=s=>document.querySelector(s),EXPORT=new URLSearchParams(location.search).has('export'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,sm=(a,b,x)=>{x=clamp((x-a)/(b-a));return x*x*(3-2*x)};
 const FONT='"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif';
 async function unpack(id){const b=Uint8Array.from(atob($('#'+id).textContent),c=>c.charCodeAt(0));return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}
-const [nb,tb,gb]=await Promise.all(['d-net','d-trips','d-glb'].map(unpack));
+const [nb,tb,hb,gb]=await Promise.all(['d-net','d-trips','d-trips-h','d-glb'].map(unpack));
 const N=JSON.parse(new TextDecoder().decode(nb)),L=N.lines;
 // ── 運行データ（時刻は3時からの秒） ──
-const [NT,NP]=new Uint32Array(tb,0,2);let o=8;const off=new Uint32Array(tb,o,NT+1);o+=4*(NT+1);const tt=new Uint16Array(tb,o,NP);o+=2*NP;const ss=new Uint16Array(tb,o,NP);o+=2*NP;const ln=new Uint8Array(tb,o,NT);
-const T0=3600,DAY=86400,BK=300,buckets=Array.from({length:Math.ceil((T0+DAY)/BK)+2},()=>[]);
-for(let i=0;i<NT;i++)for(let b=Math.floor(tt[off[i]]*2/BK);b<=Math.floor(tt[off[i+1]-1]*2/BK)&&b<buckets.length;b++)buckets[b].push(i);
+const T0=3600,DAY=86400,BK=300;
+function readDay(b,name,act){const [NT,NP]=new Uint32Array(b,0,2);let o=8;const off=new Uint32Array(b,o,NT+1);o+=4*(NT+1);const tt=new Uint16Array(b,o,NP);o+=2*NP;const ss=new Uint16Array(b,o,NP);o+=2*NP;const ln=new Uint8Array(b,o,NT),buckets=Array.from({length:Math.ceil((T0+DAY)/BK)+2},()=>[]);
+ for(let i=0;i<NT;i++)for(let k=Math.floor(tt[off[i]]*2/BK);k<=Math.floor(tt[off[i+1]-1]*2/BK)&&k<buckets.length;k++)buckets[k].push(i);
+ const peak=Math.max(...act);return{off,tt,ss,ln,buckets,name,act,peak,peakH:act.indexOf(peak)/6+3}}
+const DAYS={weekday:readDay(tb,'平日ダイヤ',N.active),holiday:readDay(hb,'土休日ダイヤ',N.activeHoliday)},PEAK=Math.max(DAYS.weekday.peak,DAYS.holiday.peak);   // グラフの目盛りは共通にして比べやすくする
+let day,off,tt,ss,ln,buckets,act;const setDay=k=>{day=k;({off,tt,ss,ln,buckets,act}=DAYS[k])};setDay(new URLSearchParams(location.search).get('day')==='holiday'?'holiday':'weekday');
 // ── 画面 ──
 const cv=$('#gl'),hud=$('#hud'),hc=hud.getContext('2d'),R=new THREE.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:EXPORT});
 R.toneMapping=THREE.ACESFilmicToneMapping;const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,200);scene.fog=new THREE.Fog(0,38,85);scene.background=new THREE.Color();
@@ -71,20 +74,20 @@ const VIEW={all:[0,35,25,0,0,1.5],center:[-3,8,10,0,0,.3],under:[5,.35,9.5,0,-.7
 // ── 文字情報（動画にも焼き込む） ──
 const MARK=[['東京スカイツリー',4.604,2.785,2.1],['東京タワー',-1.32,-2.93,1.15],['都庁',-6.18,.51,.85],['羽田空港',1.79,-15.04,.1],['レインボーブリッジ',.33,-5.37,.5]];
 const lab=[...N.stations.slice(0,170).map(s=>({t:s.name,p:[s.x,.06,-s.y],a:0,n:s.lines.length})),...MARK.map(m=>({t:m[0],p:[m[1],m[3],-m[2]],a:0,mark:1}))];lab.splice(12,0,...lab.splice(-MARK.length));
-const V3=new THREE.Vector3(),SUB=L.map((l,i)=>i).filter(i=>['TokyoMetro','Toei'].includes(L[i].op)&&!/Arakawa|Nippori|Branch/.test(L[i].id)),act=N.active,PEAK=Math.max(...act),peakH=(act.indexOf(PEAK)/6+3);
+const V3=new THREE.Vector3(),SUB=L.map((l,i)=>i).filter(i=>['TokyoMetro','Toei'].includes(L[i].op)&&!/Arakawa|Nippori|Branch/.test(L[i].id));
 function rr(x,y,w,h,r){hc.beginPath();hc.roundRect(x,y,w,h,r);hc.fill()}
-const say=(h,n)=>h<5&&n<60?(n?'始発が動きだす':'始発を待つ、静かな線路'):h<6.8?'始発から、都心へ向かう電車が増えていく':h<9.3?'朝のラッシュ。1日でいちばん多くの電車が走る':h<10.5?'ラッシュが落ち着き、本数が減っていく':h<16.3?'日中は、ほぼ同じ本数で走り続ける':h<19.8?'夕方から夜の帰宅ラッシュ':h<23.6?'夜。本数が少しずつ減っていく':n?'終電の時間。最後の電車が終点へ向かう':'全線が終わり、次の始発を待つ';
+const say=(h,n)=>h<5&&n<60?(n?'始発が動きだす':'始発を待つ、静かな線路'):h<6.8?'始発から、都心へ向かう電車が増えていく':h>=23.6?(n?'終電の時間。最後の電車が終点へ向かう':'全線が終わり、次の始発を待つ'):day==='holiday'?(h<9.3?'朝。平日のような大きなラッシュはない':h<19?'朝から夕方まで、ほぼ同じ本数で走り続ける':'夜。本数が少しずつ減っていく'):h<9.3?'朝のラッシュ。1日でいちばん多くの電車が走る':h<10.5?'ラッシュが落ち着き、本数が減っていく':h<16.3?'日中は、ほぼ同じ本数で走り続ける':h<19.8?'夕方から夜の帰宅ラッシュ':'夜。本数が少しずつ減っていく';
 function shade(x,y,rx,ry){hc.save();hc.translate(x,y);hc.scale(rx,ry);const g=hc.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba(5,10,24,.86)');g.addColorStop(.55,'rgba(5,10,24,.7)');g.addColorStop(1,'rgba(5,10,24,0)');hc.fillStyle=g;hc.fillRect(-1,-1,2,2);hc.restore()}
 let G={x:0,y:0,w:1,h:1};
 function drawHUD(T,step){const W=VW,H=VH,c=hc,small=W<760,u=small?.62:clamp(Math.min(W/1920,H/1080),.6,1.6),h=T/3600+3,hh=Math.floor(h)%24,mm=Math.floor(h*60)%60;c.clearRect(0,0,W,H);c.textBaseline='alphabetic';
  const f=(z,w=600)=>c.font=`${w} ${z*u}px ${FONT}`;const pad=44*u;
  // 駅名
- const used=[];const pw=Math.min(W,(small?300:560)*u+pad);used.push([0,0,pw,(small?250:270)*u],[0,H-190*u,W,H]);if(!small)used.push([W-330*u,0,W,(110+SUB.length*30+80)*u]);
+ const used=[];const pw=Math.min(W,(small?300:560)*u+pad);used.push([0,0,pw,(small?250:270)*u],[0,H-(EXPORT?190*u:64+150*u),W,H]);if(!small)used.push([W-330*u,0,W,(110+SUB.length*30+80)*u]);
  let shown=0;const lim=small?12:34;for(const l of lab){V3.set(...l.p).project(cam);const x=(V3.x+1)/2*W,y=(1-V3.y)/2*H;f(l.mark?17:l.n>=5?21:18,l.mark?500:700);l.w=l.w&&l.wu===u?l.w:c.measureText(l.t).width;l.wu=u;const bx=[x-l.w/2-8*u,y-40*u,x+l.w/2+8*u,y-10*u];let ok=V3.z<1&&x>0&&x<W&&y>30*u&&y<H&&shown<lim&&V3.set(...l.p).distanceTo(cam.position)<46;if(ok)for(const b of used)if(bx[0]<b[2]&&bx[2]>b[0]&&bx[1]<b[3]&&bx[3]>b[1]){ok=false;break}if(ok){used.push(bx);shown++}
   l.a=clamp(l.a+(ok?1:-1)*step*4);if(l.a<=0)continue;c.globalAlpha=l.a;c.textAlign='center';c.lineJoin='round';c.lineWidth=5*u;c.strokeStyle='rgba(6,12,26,.82)';c.strokeText(l.t,x,y-17*u);c.fillStyle=l.mark?'#ffd9a0':'#fff';c.fillText(l.t,x,y-17*u);c.globalAlpha=1}
  // 左上
  shade(0,0,760*u,400*u);
- c.textAlign='left';c.fillStyle='#cfe0f5';f(24,600);c.fillText('東京の電車・地下鉄 24時間',pad,58*u);f(112,700);c.fillStyle='#fff';const S=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;c.fillText(S,pad-5*u,160*u);const sw=c.measureText(S).width;f(22,500);c.fillStyle='#cfe0f5';c.fillText('平日ダイヤ',pad+sw+12*u,158*u);
+ c.textAlign='left';c.fillStyle='#cfe0f5';f(24,600);c.fillText('東京の電車・地下鉄 24時間',pad,58*u);f(112,700);c.fillStyle='#fff';const S=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;c.fillText(S,pad-5*u,160*u);const sw=c.measureText(S).width;f(22,500);c.fillStyle='#cfe0f5';c.fillText(DAYS[day].name,pad+sw+12*u,158*u);
  f(26,700);c.fillStyle='#ffe08a';const ct=`いま ${total.toLocaleString()} 本が走行中`;c.fillText(ct,pad,205*u);f(20,500);c.fillStyle='#e6eefb';c.fillText(say(h,total),pad,238*u);
  // 右：地下鉄13路線
  if(!small){const x=W-300*u,y0=pad+6*u;shade(W,200*u,560*u,620*u);f(19,700);c.fillStyle='#cfe0f5';c.fillText('地下鉄 13路線（走行中の本数）',x-20*u,y0+14*u);let y=y0+50*u,sub=0;
@@ -93,9 +96,9 @@ function drawHUD(T,step){const W=VW,H=VH,c=hc,small=W<760,u=small?.62:clamp(Math
  // 下：1日の本数
  const gx=pad,gw=W-pad*2,gh=74*u,gy=EXPORT?H-66*u-gh:H-64-30*u-gh;G={x:gx,y:gy,w:gw,h:gh};const g3=c.createLinearGradient(0,gy-70*u,0,H);g3.addColorStop(0,'rgba(5,10,24,0)');g3.addColorStop(.4,'rgba(5,10,24,.72)');c.fillStyle=g3;c.fillRect(0,gy-70*u,W,H);
  const X=v=>gx+(v-4)/24*gw,Y=v=>gy+gh-v/PEAK*gh,area=e=>{c.beginPath();c.moveTo(gx,gy+gh);for(let k=6;k<=144;k++){const v=k/6+3;if(v>e){const p=act[k-1],q=act[k];c.lineTo(X(e),Y(mix(p,q,clamp((e-v)*6+1))));break}c.lineTo(X(v),Y(act[k]))}c.lineTo(X(Math.min(e,28)),gy+gh);c.closePath()};
- c.fillStyle='rgba(150,185,225,.28)';area(28);c.fill();c.fillStyle='rgba(255,208,110,.85)';area(h);c.fill();c.fillStyle='#fff';c.fillRect(X(h)-1.5*u,gy-8*u,3*u,gh+8*u);
+ c.fillStyle='rgba(150,185,225,.28)';area(28);c.fill();if(day==='holiday'){const w=DAYS.weekday.act;c.beginPath();for(let k=6;k<=144;k++)c.lineTo(X(k/6+3),Y(w[k]));c.strokeStyle='rgba(207,224,245,.75)';c.lineWidth=1.5*u;c.setLineDash([5*u,4*u]);c.stroke();c.setLineDash([])}c.fillStyle='rgba(255,208,110,.85)';area(h);c.fill();c.fillStyle='#fff';c.fillRect(X(h)-1.5*u,gy-8*u,3*u,gh+8*u);
  f(17,500);c.textAlign='center';c.fillStyle='#cfe0f5';for(let v=4;v<=28;v+=small?6:2)c.fillText(`${v%24}時`,clamp(X(v),pad+10*u,W-pad-10*u),gy+gh+24*u);
- c.textAlign='left';f(17,600);c.fillText('1日の走行本数',gx,gy-14*u);c.textAlign='center';const pm=Math.round(peakH*60);if(!small)c.fillText(`最多 ${PEAK.toLocaleString()}本（${Math.floor(pm/60)}:${String(pm%60).padStart(2,'0')}ごろ）`,X(peakH)+120*u,gy-14*u);
+ c.textAlign='left';f(17,600);const {peak,peakH}=DAYS[day];c.fillText(day==='holiday'?'1日の走行本数（点線は平日）':'1日の走行本数',gx,gy-14*u);c.textAlign='center';const pm=Math.round(peakH*60);if(!small)c.fillText(`最多 ${peak.toLocaleString()}本（${Math.floor(pm/60)}:${String(pm%60).padStart(2,'0')}ごろ）`,X(peakH)+120*u,gy-14*u);
  c.textAlign=small?'left':'right';f(13.5,500);c.fillStyle='#a9bdd6';c.fillText(small?'Mini Tokyo 3D (MIT) / © OpenStreetMap contributors':'時刻表・線路：Mini Tokyo 3D (MIT)　海岸線・川：© OpenStreetMap contributors　地下の深さは強調した目安',small?pad:W-pad,small?gy-34*u:EXPORT?H-14*u:gy-14*u)}
 // ── 進行 ──
 let T=T0,playing=true,secs=96;const hour=()=>T/3600+3;
@@ -110,6 +113,7 @@ else{
  const go=v=>{mark(v);auto=v==='auto';fly=auto?null:{a:[...cam.position,...ctl.target],b:VIEW[v],t:0}};views.forEach(b=>b.onclick=()=>go(b.dataset.v));
  ctl.addEventListener('start',()=>{if(auto||fly){auto=false;fly=null;mark('')}});$('#speed').onchange=e=>secs=+e.target.value;
  scrub.oninput=()=>{T=T0+ +scrub.value*60};addEventListener('keydown',e=>{if(e.code==='Space'&&!/BUTTON|INPUT|SELECT|SUMMARY/.test(e.target.tagName)){e.preventDefault();setPlay(!playing)}});
+ const days=[...document.querySelectorAll('[data-day]')],chooseDay=k=>{setDay(k);days.forEach(b=>b.setAttribute('aria-pressed',b.dataset.day===k))};days.forEach(b=>b.onclick=()=>chooseDay(b.dataset.day));chooseDay(day);
  // 路線えらび
  const OPN={TokyoMetro:'東京メトロ',Toei:'都営','JR-East':'JR東日本',Keikyu:'京急',Keio:'京王',Keisei:'京成',Odakyu:'小田急',Seibu:'西武',Tobu:'東武',Tokyu:'東急'},box=$('#lines'),groups={};L.forEach((l,i)=>(groups[OPN[l.op]||'その他']??=[]).push(i));
  const upd=()=>{L.forEach((l,i)=>{tubes[i].material.transparent=!on[i];tubes[i].material.opacity=on[i]?1:.07;tubes[i].material.depthWrite=on[i];tubes[i].material.needsUpdate=true});box.querySelectorAll('input').forEach(x=>x.checked=on[x.value])};
@@ -118,6 +122,6 @@ else{
  if(matchMedia('(prefers-reduced-motion: reduce)').matches){tour(8);T=T0+4*3600;setPlay(false);go('all')}
  let last=performance.now();window.tick=now=>{const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now;if(playing){T+=DAY/secs*dt;if(T>=T0+DAY)T-=DAY}if(auto)tour(hour());else if(fly){fly.t=Math.min(1,fly.t+dt/1.6);const e=sm(0,1,fly.t),v=fly.a.map((p,i)=>mix(p,fly.b[i],e));cam.position.set(...v.slice(0,3));ctl.target.set(...v.slice(3));cam.lookAt(ctl.target);if(fly.t>=1)fly=null}else ctl.update();
   draw(dt);if(document.activeElement!==scrub||playing)scrub.value=Math.round((T-T0)/60);scrub.setAttribute('aria-valuetext',`${Math.floor(hour())%24}時${Math.floor(hour()*60)%60}分`);Object.assign(scrub.style,{left:G.x+'px',top:G.y+'px',width:G.w+'px',height:G.h+'px'})};
- window.app={set T(v){T=v},get T(){return T},go,get total(){return total},on};
+ window.app={get day(){return day},set day(k){chooseDay(k)},set T(v){T=v},get T(){return T},go,get total(){return total},on};
  (function loop(n){tick(n);requestAnimationFrame(loop)})(last);}
 window.ready=true;$('#load').remove();

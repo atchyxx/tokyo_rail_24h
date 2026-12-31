@@ -80,9 +80,12 @@ def project(P,cum,stns):                              # 駅の並び順を守っ
     for h in reversed(H):r.append(h[k][1]);k=h[k][2] if h[k][2] is not None else 0
     return cost,r[::-1]
 def sec(t):h,m=map(int,t.split(':'));return (h+(24 if h<3 else 0))*3600+m*60-10800
-lines=[];S0=[];trips=[];hub=collections.Counter();skipped=collections.Counter()
+def day(t):                                           # 末尾の .1 .2 は、途中で種別が変わる・分割する列車を2つに分けた記録
+    p=t['id'].split('.');return p[-2] if p[-1] in('1','2') else p[-1]
+DAYS=[('trips',('Weekday',)),('trips_holiday',('SaturdayHoliday','Saturday'))]   # 都電荒川線だけ土曜と休日が別なので、土曜を使う
+lines=[];S0=[];TR=[[] for _ in DAYS];hub=collections.Counter();skipped=collections.Counter()
 for f in sorted(glob.glob(SRC+'/tt/*.json')):
-    T=[t for t in json.load(open(f,encoding='utf8')) if t['id'].endswith('.Weekday')];rid=T[0]['r'];R=RW[rid];P=raw(rid);S=shift(rid)
+    T=json.load(open(f,encoding='utf8'));rid=T[0]['r'];R=RW[rid];P=raw(rid);S=shift(rid)
     alt=[a for s,c in zip(CO[rid]['sublines'],segs(rid)) for a in [s.get('altitude',CO[rid].get('altitude') or 0)]*len(c)]
     ids=R['stations'];pts=[xy(ST[i]['coord']) for i in ids];cum=[0]
     for a,b in zip(P,P[1:]):cum.append(cum[-1]+dist(a,b))
@@ -104,10 +107,12 @@ for f in sorted(glob.glob(SRC+'/tt/*.json')):
     a,b=I[0],I[-1];s0,s1=a*STEP,b*STEP;li=len(lines);names=[ST[i]['title']['ja'] for i in ids]
     lines.append(dict(id=rid,name=R['title']['ja'],op=rid.split('.')[0],color=R['color'],cars=R.get('carComposition',10),path=[round(v*1000) for q in Q[a:b+1] for v in q],
         st=[[nm,round((p-s0)*1000),i] for nm,p,i in zip(names,pos,ids) if s0<=p<=s1]))
-    S0.append(s0);where=collections.defaultdict(list);tot=0
+    S0.append(s0);where=collections.defaultdict(list);tot=[0]*len(DAYS)
     for i,p in zip(ids,pos):where[i].append(p)
     for t in T:
-        seq=[x for x in t['tt'] if x['s'] in where and (x.get('a') or x.get('d'))]
+        w=next((k for k,(_,d) in enumerate(DAYS) if day(t) in d),None)
+        if w is None:continue
+        trips=TR[w];seq=[x for x in t['tt'] if x['s'] in where and (x.get('a') or x.get('d'))]
         if len(seq)<2:skipped[rid]+=1;continue
         cand=[where[x['s']] for x in seq];mid=[c[0] for c in cand if len(c)==1];sgn=len(mid)>1 and mid[-1]>mid[0];ev=[]
         for k,(x,c) in enumerate(zip(seq,cand)):
@@ -118,7 +123,7 @@ for f in sorted(glob.glob(SRC+'/tt/*.json')):
             if D-A<20:h=(20-(D-A))/2;A,D=A-h,D+h
             if ev:g=abs(p-ev[-1][1]);A=max(A,ev[-1][0]+max(8,g/(.022 if g<3 else .036)))   # 1分単位の時刻表による速すぎを防ぐ
             D=max(D,A+4);ev+=[(A,p),(D,p)]
-            if s0<=p<=s1:hub[x['s']]+=1
+            if w==0 and s0<=p<=s1:hub[x['s']]+=1
         cur=[]
         for (ta,pa),(tb,pb) in zip(ev,ev[1:]):       # 地図の外に出た部分を切り落とす
             lo,hi=0.,1.
@@ -133,15 +138,17 @@ for f in sorted(glob.glob(SRC+'/tt/*.json')):
             cur.append((ta+(tb-ta)*hi,pa+(pb-pa)*hi))
             if hi<1:trips.append((li,cur));cur=[]
         if len(cur)>1:trips.append((li,cur))
-        tot+=1
-    lines[-1]['n']=tot
-trips.sort(key=lambda t:t[1][0][0])
-off=[0];tt=[];ss=[]
-for li,e in trips:
-    for t,p in e:tt.append(max(0,min(65535,round(t/2))));ss.append(max(0,min(65535,round((p-S0[li])*1000))))
-    off.append(len(tt))
-with open(OUT+'/trips.bin','wb') as f:              # [列車数,点数] 開始位置u32 時刻u16(3時からの秒/2) 位置u16(m) 線番号u8
-    f.write(struct.pack('<2I',len(trips),len(tt)));f.write(struct.pack(f'<{len(off)}I',*off));f.write(struct.pack(f'<{len(tt)}H',*tt));f.write(struct.pack(f'<{len(ss)}H',*ss));f.write(bytes(t[0] for t in trips))
+        tot[w]+=1
+    lines[-1]['n']=tot[0];lines[-1]['nh']=tot[1]
+for (fn,_),trips in zip(DAYS,TR):
+    trips.sort(key=lambda t:t[1][0][0])
+    off=[0];tt=[];ss=[]
+    for li,e in trips:
+        for t,p in e:tt.append(max(0,min(65535,round(t/2))));ss.append(max(0,min(65535,round((p-S0[li])*1000))))
+        off.append(len(tt))
+    with open(OUT+'/'+fn+'.bin','wb') as f:              # [列車数,点数] 開始位置u32 時刻u16(3時からの秒/2) 位置u16(m) 線番号u8
+        f.write(struct.pack('<2I',len(trips),len(tt)));f.write(struct.pack(f'<{len(off)}I',*off));f.write(struct.pack(f'<{len(tt)}H',*tt));f.write(struct.pack(f'<{len(ss)}H',*ss));f.write(bytes(t[0] for t in trips))
+    print(fn,len(trips),'列車',len(tt),'点')
 G=[]                                                  # 同じ名前で近い駅をまとめる
 for k,l in enumerate(lines):
     for nm,p,i in l['st']:
@@ -177,14 +184,14 @@ rnd=lambda P:[round(v,3) for p in P for v in p]
 land=[rnd(simp([xy(p) for p in c],.012)) for c in land]
 WID={'荒川':.5,'多摩川':.28,'江戸川':.3,'隅田川':.16,'旧江戸川':.2,'中川':.16,'新中川':.13,'綾瀬川':.06,'神田川':.05}
 E=L('river.json')['elements'];rivers=[dict(name=nm,w=w,p=rnd(simp([xy(p) for p in c],.02))) for nm,w in WID.items() for c in chains(geo(e for e in E if e['tags'].get('name')==nm)) if len(c)>3]
-act=[sum(e[0][0]<=k*600<=e[-1][0] for _,e in trips) for k in range(145)]   # 走っている本数（10分ごと）
-json.dump(dict(lines=lines,stations=stations,land=land,rivers=rivers,active=act,box=[round(b,3) for b in BOX],depth=DEPTH),open(OUT+'/network.json','w',encoding='utf8'),ensure_ascii=False,separators=(',',':'))
-print(len(lines),'路線',len(stations),'駅',len(trips),'列車',len(tt),'点 / 除外',dict(skipped));print('本数(3時から1時間ごと)',act[::6]);print([(s['name'],s['n'],len(s['lines'])) for s in stations[:25]])
+act,acth=[[sum(e[0][0]<=k*600<=e[-1][0] for _,e in trips) for k in range(145)] for trips in TR]   # 走っている本数（10分ごと）
+json.dump(dict(lines=lines,stations=stations,land=land,rivers=rivers,active=act,activeHoliday=acth,box=[round(b,3) for b in BOX],depth=DEPTH),open(OUT+'/network.json','w',encoding='utf8'),ensure_ascii=False,separators=(',',':'))
+print(len(lines),'路線',len(stations),'駅','/ 除外',dict(skipped));print('本数(3時から1時間ごと)',act[::6],'土休日',acth[::6]);print([(s['name'],s['n'],len(s['lines'])) for s in stations[:25]])
 for l in lines:
     P=l['path'];m=max(dist(P[i:i+2],P[i+3:i+5]) for i in range(0,len(P)-3,3))
     if m>75:print('線路に飛び',l['id'],round(m))
 fast=collections.Counter()
-for li,e in trips:
+for li,e in TR[0]+TR[1]:
     for a,b in zip(e,e[1:]):
         if abs(b[1]-a[1])/(b[0]-a[0])*3600>170:fast[lines[li]['id']]+=1
 print('時速170km超の区間',fast.most_common(12))
