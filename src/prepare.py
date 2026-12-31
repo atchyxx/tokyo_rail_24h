@@ -92,7 +92,7 @@ for f in sorted(glob.glob(SRC+'/tt/*.json')):
     cost,pos=project(P,cum,pts);c2,p2=project([*reversed(P)],[cum[-1]-c for c in reversed(cum)],pts)
     if c2<cost:cost,pos=c2,[cum[-1]-p for p in p2]
     if cost/len(ids)>.15:print('!! 駅と線路のずれ',rid,round(cost/len(ids),3))
-    n=max(2,int(cum[-1]/STEP)+1);Q=[];j=0             # 等間隔に取り直す
+    n=max(2,math.ceil(cum[-1]/STEP-1e-9)+1);Q=[];j=0             # 等間隔に取り直す
     dm=DEEP.get(rid.split('.')[-1],18) if rid.split('.')[0] in('TokyoMetro','Toei') else 18
     for k in range(n):
         x=k*STEP
