@@ -5,6 +5,7 @@ import {EffectComposer} from 'three/examples/jsm/postprocessing/EffectComposer.j
 import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
+import {picker} from './pick.js';
 const $=s=>document.querySelector(s),EXPORT=new URLSearchParams(location.search).has('export'),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,sm=(a,b,x)=>{x=clamp((x-a)/(b-a));return x*x*(3-2*x)};
 const FONT='"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif';
 async function unpack(id){const b=Uint8Array.from(atob($('#'+id).textContent),c=>c.charCodeAt(0));return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}
@@ -120,8 +121,10 @@ else{
  for(const n of ['東京メトロ','都営','JR東日本','東急','京王','小田急','西武','東武','京成','京急','その他']){const d=document.createElement('fieldset');d.append(Object.assign(document.createElement('legend'),{textContent:n}));for(const i of groups[n]||[]){const e=document.createElement('label'),x=Object.assign(document.createElement('input'),{type:'checkbox',value:i,checked:true}),s=document.createElement('i');s.style.background=css[i];x.onchange=()=>{on[i]=x.checked;upd()};e.append(x,s,L[i].name+(/Branch/.test(L[i].id)&&!L[i].name.includes('支線')?'（支線）':''));d.append(e)}box.append(d)}
  const set=fn=>{L.forEach((l,i)=>on[i]=fn(i));upd()};$('#p-all').onclick=()=>set(()=>true);$('#p-sub').onclick=()=>set(i=>SUB.includes(i)||/MarunouchiBranch/.test(L[i].id));$('#p-jr').onclick=()=>set(i=>L[i].op==='JR-East');$('#p-none').onclick=()=>set(()=>false);
  if(matchMedia('(prefers-reduced-motion: reduce)').matches){tour(8);T=T0+4*3600;setPlay(false);go('all')}
+ // 路線をクリックすると名前を出す
+ const pk=picker(cv,cam,[...L.map((l,i)=>({name:(l.op==='Toei'?'都営':'')+l.name,color:css[i],path:paths[i],on:()=>on[i],mat:tubes[i].material}))]);
  let last=performance.now();window.tick=now=>{const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now;if(playing){T+=DAY/secs*dt;if(T>=T0+DAY)T-=DAY}if(auto)tour(hour());else if(fly){fly.t=Math.min(1,fly.t+dt/1.6);const e=sm(0,1,fly.t),v=fly.a.map((p,i)=>mix(p,fly.b[i],e));cam.position.set(...v.slice(0,3));ctl.target.set(...v.slice(3));cam.lookAt(ctl.target);if(fly.t>=1)fly=null}else ctl.update();
-  draw(dt);if(document.activeElement!==scrub||playing)scrub.value=Math.round((T-T0)/60);scrub.setAttribute('aria-valuetext',`${Math.floor(hour())%24}時${Math.floor(hour()*60)%60}分`);Object.assign(scrub.style,{left:G.x+'px',top:G.y+'px',width:G.w+'px',height:G.h+'px'})};
- window.app={get day(){return day},set day(k){chooseDay(k)},set T(v){T=v},get T(){return T},go,get total(){return total},on};
+  draw(dt);pk.update();if(document.activeElement!==scrub||playing)scrub.value=Math.round((T-T0)/60);scrub.setAttribute('aria-valuetext',`${Math.floor(hour())%24}時${Math.floor(hour()*60)%60}分`);Object.assign(scrub.style,{left:G.x+'px',top:G.y+'px',width:G.w+'px',height:G.h+'px'})};
+ window.app={pk,get day(){return day},set day(k){chooseDay(k)},set T(v){T=v},get T(){return T},go,get total(){return total},on};
  (function loop(n){tick(n);requestAnimationFrame(loop)})(last);}
 window.ready=true;$('#load').remove();
